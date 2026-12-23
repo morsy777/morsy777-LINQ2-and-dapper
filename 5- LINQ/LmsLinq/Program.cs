@@ -1,6 +1,7 @@
 ﻿using LmsLinq.Data;
 using LmsLinq.Models;
 using LmsLinq.Responses;
+using static System.Net.Mime.MediaTypeNames;
 using static System.Net.WebRequestMethods;
 using static System.Runtime.CompilerServices.RuntimeHelpers;
 
@@ -593,12 +594,75 @@ var studentsAtRisk = db.EnrollmentList
         || student.EnrollmentStatusCode == "WITHDRAWN");
 
 
-foreach (var student in studentsAtRisk)
-{
-    Console.WriteLine($"{student.StudentNumber} | {student.CourseCode} | " +
-        $"{student.EnrollmentStatusCode} | {student.EnrolledAtUtc:yyyy-MM-dd}");
-}
+//foreach (var student in studentsAtRisk)
+//{
+//    Console.WriteLine($"{student.StudentNumber} | {student.CourseCode} | " +
+//        $"{student.EnrollmentStatusCode} | {student.EnrolledAtUtc:yyyy-MM-dd}");
+//}
 
-Console.WriteLine(studentsAtRisk.Count());
+//Console.WriteLine(studentsAtRisk.Count());
+
+
+// Q19:
+var topHardersQuestions = db.QuestionList
+    .Where(question => question.AttemptAnswers.Count >= 50)
+    .Select(question => new HardestQuestionResponse(
+        question.Id,
+        question.Prompt.Substring(0, 30),
+        question.AttemptAnswers.Count,
+        Math.Round(
+            question.AttemptAnswers.Count(answer => answer.SelectedChoice!.IsCorrect) * 100.0 /
+            question.AttemptAnswers.Count , 1)
+    ))
+    .OrderBy(result => result.CorrectPercentage)
+    .Take(10);
+
+//foreach (var question in topHardersQuestions)
+//{
+//    Console.WriteLine($"{question.Id} | {question.Prompt} | " +
+//        $"{question.Answers} | {question.CorrectPercentage}");
+//}
+
+
+// Q20:
+var programs = db.EnrollmentList
+    .Where(enrollment => enrollment.ProgramMembership.IsActive)
+    .Where(enrollment => enrollment.ProgramMembership.Program.ProgramCourses
+        .Any(programCourse =>
+            programCourse.IsRequired &&
+            programCourse.RecommendedTerm == 1))
+    .Where(enrollment => enrollment.ProgramMembership.Program.ProgramCourses
+        .Where(programCourse =>
+            programCourse.IsRequired &&
+            programCourse.RecommendedTerm == 1)
+        .All(programCourse =>
+            db.EnrollmentList.Any(studentEnrollment =>
+                studentEnrollment.Student.Id == enrollment.Student.Id
+                && studentEnrollment.Section.Course.Id == programCourse.CourseId
+                && studentEnrollment.FinalScore.HasValue
+                && studentEnrollment.FinalScore.Value >= programCourse.Course.PassingScore)))
+    .Select(enrollment => new
+    {
+        enrollment.ProgramMembership.Program.Code,
+        enrollment.Student.StudentNumber,
+        FullName = enrollment.Student.User.FirstName + " " +
+                   enrollment.Student.User.LastName,
+        FirstTermCourses = enrollment.ProgramMembership.Program.ProgramCourses
+            .Where(programCourse =>
+                programCourse.IsRequired &&
+                programCourse.RecommendedTerm == 1 &&
+                db.EnrollmentList.Any(studentEnrollment =>
+                    studentEnrollment.Student.Id == enrollment.Student.Id
+                    && studentEnrollment.Section.Course.Id == programCourse.CourseId
+                    && studentEnrollment.FinalScore.HasValue
+                    && studentEnrollment.FinalScore.Value >= programCourse.Course.PassingScore))
+            .Count()
+    })
+    .Distinct();
+
+foreach (var item in programs)
+{
+    Console.WriteLine(item);
+}
 
 #endregion
