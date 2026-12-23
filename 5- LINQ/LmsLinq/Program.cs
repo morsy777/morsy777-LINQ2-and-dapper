@@ -2,6 +2,7 @@
 using LmsLinq.Models;
 using LmsLinq.Responses;
 using static System.Net.WebRequestMethods;
+using static System.Runtime.CompilerServices.RuntimeHelpers;
 
 // Pure C# (.NET 10) in-memory LMS — practice LINQ against real-shaped data.
 var db = LmsDb.CreateSeeded(seed: 42);
@@ -486,5 +487,118 @@ var studentsLeadboard = db.StudentList
 //{
 //    Console.WriteLine($"{student.Rank} | {student.StudentNumber} | {student.FullName} | {student.Gpa}");
 //}
+
+#endregion
+
+
+#region Q16 : Q20
+
+// Q16:
+
+var termAverages = db.EnrollmentList
+    .Where(enrollment => enrollment.FinalScore.HasValue)
+    .GroupBy(enrollment => new
+    {
+        CourseCode = enrollment.Section.Course.Code,
+        enrollment.Section.Term.TermCode
+    })
+    .Select(group => new
+    {
+        group.Key.CourseCode,
+        group.Key.TermCode,
+        Average = group.Average(enrollment => enrollment.FinalScore)
+    })
+    .OrderBy(item => item.TermCode);
+
+
+//var result = termAverages
+//    .Take(termAverages.Count() - 1)
+//    .Zip(termAverages.TakeLast(termAverages.Count() - 1));
+
+var result = termAverages
+    .AsEnumerable()
+    .GroupBy(item => item.CourseCode)
+    .SelectMany(courseGroup =>
+    {
+        var orderedTerms = courseGroup
+            .OrderBy(item => item.TermCode);
+
+        return orderedTerms
+            .TakeLast(orderedTerms.Count() - 1)
+            .Zip(orderedTerms.Take(orderedTerms.Count() - 1));
+    });
+
+//foreach (var (lastTerm, currentTerm) in result)
+//{
+//    Console.WriteLine($"{currentTerm.CourseCode} {currentTerm.TermCode} " +
+//        $"{currentTerm.Average:F2} {currentTerm.Average - lastTerm.Average:F2}");
+//}
+
+
+// Q17:
+var studentsPaiedWithWallet = db.StudentList
+    .SelectMany(student =>
+        student.Invoices,
+        (student, invoice) => new
+        {
+            student,
+            invoice
+        }
+    )
+    .SelectMany(item =>
+        item.invoice.Payments,
+        (item, payment) => new
+        {
+            item.student,
+            payment
+        }
+    )
+    .Where(item => item.payment.PaymentMethod.Code == "WALLET")
+    .Select(item => item.student.Id)
+    .Distinct()
+    .ToHashSet();
+
+var studentsInvoicess = db.StudentList
+    .Where(student => studentsPaiedWithWallet.Contains(student.Id)
+        && student.Invoices.Any(invoice => invoice.PaidAmount < invoice.TotalAmount))
+    .Select(student => new
+        {
+            student.StudentNumber,
+            FullName = student.User.FirstName + " " + student.User.LastName,
+            Invoices = student.Invoices.Count(invoice => invoice.PaidAmount < invoice.TotalAmount),
+            Remaining = student.Invoices
+            .Where(invoice => invoice.PaidAmount < invoice.TotalAmount)
+            .Sum(invoice => invoice.TotalAmount - invoice.PaidAmount)
+        }
+    )
+    .OrderByDescending(result => result.Remaining);
+
+//foreach (var item in studentsInvoicess)
+//{
+//    Console.WriteLine(item);
+//}
+
+
+// Q18:
+var studentsAtRisk = db.EnrollmentList
+    .Select(enrollment => new StudentsAtRiskResponse(
+        enrollment.Student.StudentNumber,
+        enrollment.Section.Course.Code,
+        enrollment.EnrollmentStatus.Code,
+        enrollment.EnrolledAtUtc
+    ))
+    .OrderByDescending(student => student.EnrolledAtUtc)
+    .DistinctBy(student => student.StudentNumber)
+    .Where(student => student.EnrollmentStatusCode == "DROPPED"
+        || student.EnrollmentStatusCode == "WITHDRAWN");
+
+
+foreach (var student in studentsAtRisk)
+{
+    Console.WriteLine($"{student.StudentNumber} | {student.CourseCode} | " +
+        $"{student.EnrollmentStatusCode} | {student.EnrolledAtUtc:yyyy-MM-dd}");
+}
+
+Console.WriteLine(studentsAtRisk.Count());
 
 #endregion
