@@ -15,4 +15,10 @@
     <PackageReference Include="RepoDb.SqlServer.BulkOperations" Version="1.17.1" />
   </ItemGroup>
 
+  <ItemGroup>
+    <None Update="appsettings.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+  </ItemGroup>
+
 </Project>
