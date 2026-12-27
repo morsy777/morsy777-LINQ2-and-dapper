@@ -540,3 +540,43 @@ catch
 
 
 // D09:
+
+var termStatsQuery = """
+        SELECT 
+    	A.[TermCode] AS [Term],
+    	SUM(CASE WHEN ES.[Code] = @Enrolled  THEN 1 ELSE 0 END) AS [Enrolled],
+    	SUM(CASE WHEN ES.[Code] = @Completed THEN 1 ELSE 0 END) AS [Completed],
+    	SUM(CASE WHEN ES.[Code] = @Failed THEN 1 ELSE 0 END) AS [Failed],
+    	AVG(E.[FinalScore]) AS [AverageScore]
+        FROM [delivery].[Enrollments] AS E
+        INNER JOIN [ref].[EnrollmentStatuses] AS ES
+    	    ON E.EnrollmentStatusId = ES.[Id]
+        INNER JOIN [delivery].[Sections] AS S
+    	    ON E.[SectionId] = S.Id
+        INNER JOIN [academic].[Courses] AS C
+    	    ON C.Id = S.CourseId
+        INNER JOIN [delivery].[AcademicTerms] AS A
+    	    ON S.[TermId] = A. [Id]
+        WHERE C.Code = @Code AND E.[FinalScore] IS NOT NULL
+        GROUP BY A.[TermCode]
+        HAVING COUNT(*) >= @MinEnrollmentCount
+    """;
+
+// Code = CS101, MinEnrollmentCount = 20, Enrolled = ENROLLED, Completed = COMPLETED, Failed = FAILED
+
+var termStats = await connection.QueryAsync<TermStats>(
+    termStatsQuery,
+    new
+    {
+        Enrolled = "ENROLLED",
+        Completed = "COMPLETED",
+        Failed = "FAILED",
+        Code = "CS101",
+        MinEnrollmentCount = 20
+    }
+);
+
+foreach (var term in termStats)
+{
+    Console.WriteLine($"{term.Term} | {term.Enrolled} | {term.Completed} | {term.Failed} | {term.AverageScore}");
+}
