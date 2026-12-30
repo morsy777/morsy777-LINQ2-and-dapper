@@ -2,6 +2,7 @@
 using DocumentFormat.OpenXml.Drawing;
 using DocumentFormat.OpenXml.Spreadsheet;
 using DocumentFormat.OpenXml.Wordprocessing;
+using LmsDapper;
 using LmsDapper.Models;
 using LmsDapper.Models.Academic;
 using LmsDapper.Requests;
@@ -9,6 +10,8 @@ using LmsDapper.Responses;
 using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.Configuration;
 using System.Diagnostics;
+using ClosedXML.Excel;
+using System.Data;
 
 var configuration = new ConfigurationBuilder()
     .SetBasePath(AppContext.BaseDirectory)
@@ -414,127 +417,127 @@ foreach (var invoice in studentInvoices)
 
 
 
-// D08:
-await connection.OpenAsync();
+//// D08:
+//await connection.OpenAsync();
 
-//decimal amount = 500m;
-//decimal amount = 0m;
-decimal amount = 2250m;
+////decimal amount = 500m;
+////decimal amount = 0m;
+//decimal amount = 2250m;
 
 
-if (amount <= 0)
-{
-    Console.WriteLine("rejected: amount must be more than 0");
-    return;
-}
+//if (amount <= 0)
+//{
+//    Console.WriteLine("rejected: amount must be more than 0");
+//    return;
+//}
 
-var oldestInvoiceQuery = """
-    SELECT TOP (1)
-        Id,
-        TotalAmount,
-        PaidAmount,
-        InvoiceNumber
-    FROM finance.Invoices
-    WHERE PaidAmount < TotalAmount
-    ORDER BY CreatedAtUtc ASC
-    """;
+//var oldestInvoiceQuery = """
+//    SELECT TOP (1)
+//        Id,
+//        TotalAmount,
+//        PaidAmount,
+//        InvoiceNumber
+//    FROM finance.Invoices
+//    WHERE PaidAmount < TotalAmount
+//    ORDER BY CreatedAtUtc ASC
+//    """;
 
-var oldestInvoice = await connection.QueryFirstOrDefaultAsync<InvoicePaymentInfo>(
-    oldestInvoiceQuery);
+//var oldestInvoice = await connection.QueryFirstOrDefaultAsync<InvoicePaymentInfo>(
+//    oldestInvoiceQuery);
 
-if (oldestInvoice is null) return;
+////if (oldestInvoice is null) return;
 
-using var transaction = await connection.BeginTransactionAsync();
+//using var transaction = await connection.BeginTransactionAsync();
 
-try
-{
-    var paymentId = await connection.ExecuteScalarAsync<int>(
-        """
-        INSERT INTO finance.Payments
-            (InvoiceId, Amount, CreatedAtUtc, PaymentMethodId, CreatedByUserId)
-        OUTPUT INSERTED.Id
-        VALUES
-            (@InvoiceId, @Amount, @CreatedAtUtc, @PaymentMethodId, @CreatedByUserId)
-        """,
-        new
-        {
-            InvoiceId = oldestInvoice.Id,
-            Amount = amount,
-            CreatedAtUtc = DateTime.UtcNow,
-            PaymentMethodId = 1,
-            CreatedByUserId = 1
-        },
-        transaction
-    );
+//try
+//{
+//    var paymentId = await connection.ExecuteScalarAsync<int>(
+//        """
+//        INSERT INTO finance.Payments
+//            (InvoiceId, Amount, CreatedAtUtc, PaymentMethodId, CreatedByUserId)
+//        OUTPUT INSERTED.Id
+//        VALUES
+//            (@InvoiceId, @Amount, @CreatedAtUtc, @PaymentMethodId, @CreatedByUserId)
+//        """,
+//        new
+//        {
+//            InvoiceId = oldestInvoice!.Id,
+//            Amount = amount,
+//            CreatedAtUtc = DateTime.UtcNow,
+//            PaymentMethodId = 1,
+//            CreatedByUserId = 1
+//        },
+//        transaction
+//    );
 
-    var rowsAffected = await connection.ExecuteAsync(
-        """
-        UPDATE finance.Invoices
-        SET PaidAmount = PaidAmount + @Amount
-        WHERE Id = @Id
-          AND TotalAmount - PaidAmount >= @Amount
-        """,
-        new
-        {
-            oldestInvoice.Id,
-            Amount = amount
-        },
-        transaction
-    );
+//    var rowsAffected = await connection.ExecuteAsync(
+//        """
+//        UPDATE finance.Invoices
+//        SET PaidAmount = PaidAmount + @Amount
+//        WHERE Id = @Id
+//          AND TotalAmount - PaidAmount >= @Amount
+//        """,
+//        new
+//        {
+//            oldestInvoice.Id,
+//            Amount = amount
+//        },
+//        transaction
+//    );
 
-    if (rowsAffected == 0)
-    {
-        await transaction.RollbackAsync();
+//    if (rowsAffected == 0)
+//    {
+//        await transaction.RollbackAsync();
 
-        var paymentCount = await connection.ExecuteScalarAsync<int>(
-            """
-            SELECT COUNT(*)
-            FROM finance.Payments
-            WHERE InvoiceId = @InvoiceId
-            """,
-            new { InvoiceId = oldestInvoice.Id }
-        );
+//        var paymentCount = await connection.ExecuteScalarAsync<int>(
+//            """
+//            SELECT COUNT(*)
+//            FROM finance.Payments
+//            WHERE InvoiceId = @InvoiceId
+//            """,
+//            new { InvoiceId = oldestInvoice.Id }
+//        );
 
-        //Console.WriteLine($"Rollback | Invoice: {oldestInvoice.Id} | Payments saved: {paymentCount}");
+//        //Console.WriteLine($"Rollback | Invoice: {oldestInvoice.Id} | Payments saved: {paymentCount}");
 
-        //Console.WriteLine("rolled back: payment is more than the remaining amount");
+//        //Console.WriteLine("rolled back: payment is more than the remaining amount");
 
-        return;
-    }
+//        return;
+//    }
 
-    var remainingAmount =
-        oldestInvoice.TotalAmount - oldestInvoice.PaidAmount - amount;
+//    var remainingAmount =
+//        oldestInvoice.TotalAmount - oldestInvoice.PaidAmount - amount;
 
-    if (remainingAmount == 0)
-    {
-        await connection.ExecuteAsync(
-            """
-            UPDATE finance.Invoices
-            SET Status = @PaidStatus
-            WHERE Id = @Id
-            """,
-            new
-            {
-                Id = oldestInvoice.Id,
-                PaidStatus = 2
-            },
-            transaction
-        );
+//    if (remainingAmount == 0)
+//    {
+//        await connection.ExecuteAsync(
+//            """
+//            UPDATE finance.Invoices
+//            SET Status = @PaidStatus
+//            WHERE Id = @Id
+//            """,
+//            new
+//            {
+//                Id = oldestInvoice.Id,
+//                PaidStatus = 2
+//            },
+//            transaction
+//        );
 
-        //Console.WriteLine($"payment {paymentId} recorded, invoice {oldestInvoice.InvoiceNumber} is fully paid");
-    }
-    else
-    {
-        //Console.WriteLine($"payment {paymentId} recorded, remaining {remainingAmount} EGP");
-    }
+//        //Console.WriteLine($"payment {paymentId} recorded, invoice {oldestInvoice.InvoiceNumber} is fully paid");
+//    }
+//    else
+//    {
+//        //Console.WriteLine($"payment {paymentId} recorded, remaining {remainingAmount} EGP");
+//    }
 
-    await transaction.CommitAsync();
-}
-catch
-{
-    await transaction.RollbackAsync();
-    throw;
-}
+//    await transaction.CommitAsync();
+//}
+//catch
+//{
+//    await transaction.RollbackAsync();
+//    throw;
+//}
 
 
 
@@ -576,7 +579,35 @@ var termStats = await connection.QueryAsync<TermStats>(
     }
 );
 
-foreach (var term in termStats)
-{
-    Console.WriteLine($"{term.Term} | {term.Enrolled} | {term.Completed} | {term.Failed} | {term.AverageScore}");
-}
+//foreach (var term in termStats)
+//{
+//    Console.WriteLine($"{term.Term} | {term.Enrolled} | {term.Completed} | {term.Failed} | {term.AverageScore}");
+//}
+
+
+// D10:
+string[] codes = ["CS999", "OLD101", "OLD102"];
+
+string sqlCodes = """
+    UPDATE [academic].[Courses]
+    SET IsActive = 0
+    WHERE Code IN @Codes AND IsActive = 1;
+    """;
+
+var first = await connection.ExecuteAsync(sqlCodes, new { Codes = codes });
+//Console.WriteLine($"{first} course retired");
+
+var second = await connection.ExecuteAsync(sqlCodes, new { Codes = codes });
+//Console.WriteLine($"{second} course retired");
+
+/// 1 course retired
+/// 0 course retired
+/// 
+
+
+#region Part C
+// B01
+await B01.RunAsync(connectionString);
+
+
+#endregion
